@@ -14,6 +14,14 @@
 
 #endif // !defined(_MSC_VER)
 
+// FIXME: old experiment with known defects, do not use:
+// - the state disco_buf is a 16-byte uint8_t array accessed through uint32_t
+//   and uint64_t pointers, the key through a uint64_t pointer, and the const
+//   seedbuf is written through a uint32_t pointer: strict-aliasing violations
+//   and undefined behavior, gcc -O3 may miscompile this (as it did with
+//   src/discohash.cpp). Needs an aligned key.
+// - discohash_64 writes ds[2] and ds[3], which is 16 bytes past the end of
+//   the 16-byte state.
 const int STATE = 16;
 const int STATE64 = STATE >> 3;
 const int STATEM = STATE-1;
