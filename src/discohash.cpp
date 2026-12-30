@@ -11,11 +11,13 @@ constexpr int STATE64 = STATE >> 3;
 constexpr int STATEM = STATE-1;
 constexpr int HSTATE64M = (STATE64 >> 1)-1;
 constexpr int STATE64M = STATE64-1;
-alignas(uint64_t) uint8_t disco_buf[STATE] = {0};
+// The state is declared as uint64_t and only viewed as bytes, never the other
+// way round: typed access to a byte array is a strict-aliasing violation,
+// which gcc -O3 miscompiles.
+static uint64_t ds[STATE64] = {0};
+static uint8_t *const ds8 = (uint8_t *)ds;
 constexpr uint64_t P = 0xFFFFFFFFFFFFFFFF - 58;
 constexpr uint64_t Q = 13166748625691186689U;
-alignas(uint64_t) uint8_t *ds8 = (uint8_t *)disco_buf;
-uint64_t *ds = (uint64_t *)disco_buf;
 
   //--------
   // State mix function
@@ -53,7 +55,8 @@ uint64_t *ds = (uint64_t *)disco_buf;
   //---------
   // Hash round function 
 
-    static inline void round( const uint64_t * m64, const uint8_t * m8, int len )
+    // m8 may be unaligned, and may be the state itself
+    static inline void round( const uint8_t * m8, int len )
     {
       int index = 0;
       int sindex = 0;
@@ -61,8 +64,11 @@ uint64_t *ds = (uint64_t *)disco_buf;
       uint8_t counter8 = 137;
 
       for( int Len = len >> 3; index < Len; index++) {
-        ds[sindex] += rot(m64[index] + index + counter + 1, 23);
-        counter += ~m64[index] + 1;
+        uint64_t m;
+        memcpy(&m, m8 + 8*index, 8);
+        ds[sindex] += rot(m + index + counter + 1, 23);
+        memcpy(&m, m8 + 8*index, 8); // reload: m8 may be the state
+        counter += ~m + 1;
         if ( sindex == HSTATE64M ) {
           mix(0);
           sindex++;
@@ -105,17 +111,8 @@ uint64_t *ds = (uint64_t *)disco_buf;
 
     void BEBB4185_64 ( const void * key, int len, unsigned seed, void * out )
     {
-      int tempLen = len;
-      if ( tempLen == 0 ) {
-        tempLen = 1;
-      }
-      alignas(uint64_t) uint8_t* tempBuf = new uint8_t[tempLen];
       const uint8_t *key8Arr = (uint8_t *)key;
-
-      alignas(uint64_t) const uint8_t seedbuf[16] = {0};
-      const uint8_t *seed8Arr = (uint8_t *)seedbuf;
-      const uint64_t *seed64Arr = (uint64_t *)seedbuf;
-      uint32_t *seed32Arr = (uint32_t *)seedbuf;
+      uint32_t seed32Arr[4];
 
       // the cali number from the Matrix (1999)
       seed32Arr[0] = 0xc5550690;
@@ -134,12 +131,9 @@ uint64_t *ds = (uint64_t *)disco_buf;
       ds[6] = 0xfaceb00cfacec0de;
       ds[7] = 0xdeadc0dedeadbeef;
 
-      memcpy(tempBuf, key, len);
-      uint64_t* temp64 = reinterpret_cast<uint64_t*>(tempBuf);
-
-      round( temp64, key8Arr, len );
-      round( seed64Arr, seed8Arr, 16 );
-      round( ds, ds8, STATE   );
+      round( key8Arr, len );
+      round( (const uint8_t *)seed32Arr, 16 );
+      round( ds8, STATE   );
 
       // 512-bit internal state 256-bit output
       uint64_t h[4] = {0}; // This will hold the final 256-bit output
@@ -180,7 +174,5 @@ uint64_t *ds = (uint64_t *)disco_buf;
       // Maybe I need to invent a new hash, or maybe I can make this one faster somehow.
       // One idea is maybe I can take ds[0] * ds[1] mod P, which relies on factorization in a finite field being hard.
 
-      memcpy(out, h, sizeof(h)); 
-
-      delete[] tempBuf;
+      memcpy(out, h, sizeof(h));
     }
