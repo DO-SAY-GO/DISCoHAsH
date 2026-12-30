@@ -8,6 +8,13 @@
 #include <array>
 #include <stdint.h>
 
+// FIXME: experimental, not equivalent to src/discohash.cpp:
+// - ds8 is a separate vector, not a byte view of ds, so the byte tail and the
+//   final round work on different state than the reference implementation.
+// - BEBB4185_64 reads 32 bytes (seed64Arr + 4) from the 16-byte seedbuf: an
+//   out-of-bounds read, AddressSanitizer aborts on it.
+// - key, seedbuf and out are accessed through uint64_t pointers, which
+//   violates strict aliasing and needs an aligned key. Use memcpy instead.
 class DiscoHash {
   private:
     static const int STATE = 32;
